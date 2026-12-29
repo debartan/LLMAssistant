@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/rec.lines.json",
+  "title": "rec.lines",
+  "description": "rec.lines (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "rec.lines"
+    },
+    "sid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "maxItems": 16
+    }
+  },
+  "required": [
+    "t",
+    "sid",
+    "lines"
+  ],
+  "examples": [
+    {
+      "t": "rec.lines",
+      "sid": 9,
+      "lines": [
+        "First line."
+      ]
+    }
+  ]
+}

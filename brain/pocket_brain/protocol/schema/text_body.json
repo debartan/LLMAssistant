@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/text.body.json",
+  "title": "text.body",
+  "description": "text.body (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "text.body"
+    },
+    "sid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "body": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "sid",
+    "body"
+  ],
+  "examples": [
+    {
+      "t": "text.body",
+      "sid": 5,
+      "body": ""
+    }
+  ]
+}

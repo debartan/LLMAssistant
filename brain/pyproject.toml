@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pocket-brain"
+version = "0.1.0"
+description = "Brain for the pocket voice-app device: protocol, session, apps, simulator"
+requires-python = ">=3.11"
+dependencies = [
+    "websockets>=17",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+stt = ["faster-whisper>=1.0"]
+agent = ["claude-agent-sdk"]
+openai = ["httpx>=0.27"]
+sim-audio = ["sounddevice>=0.4"]
+ble = ["bleak>=0.22"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+pocket-brain = "pocket_brain.main:main"
+pocket-sim = "pocket_sim.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["pocket_brain*", "pocket_sim*"]
+
+[tool.setuptools.package-data]
+"pocket_brain.protocol" = ["schema/*.json", "vectors/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

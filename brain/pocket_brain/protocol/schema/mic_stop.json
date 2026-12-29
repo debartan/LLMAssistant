@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/mic.stop.json",
+  "title": "mic.stop",
+  "description": "mic.stop (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "mic.stop"
+    },
+    "stream": {
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 255
+    }
+  },
+  "required": [
+    "t",
+    "stream"
+  ],
+  "examples": [
+    {
+      "t": "mic.stop",
+      "stream": 130
+    }
+  ]
+}

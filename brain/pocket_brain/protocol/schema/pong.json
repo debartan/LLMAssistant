@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/pong.json",
+  "title": "pong",
+  "description": "pong (both directions), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "pong"
+    },
+    "ts": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "t"
+  ],
+  "examples": [
+    {
+      "t": "pong",
+      "ts": 123456
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/audio.stop.json",
+  "title": "audio.stop",
+  "description": "audio.stop (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "audio.stop"
+    },
+    "stream": {
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 255
+    }
+  },
+  "required": [
+    "t"
+  ],
+  "examples": [
+    {
+      "t": "audio.stop",
+      "stream": 128
+    }
+  ]
+}

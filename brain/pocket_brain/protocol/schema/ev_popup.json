@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/ev.popup.json",
+  "title": "ev.popup",
+  "description": "ev.popup (device to brain), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "ev.popup"
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "result": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "cancel",
+        "timeout",
+        "back"
+      ]
+    }
+  },
+  "required": [
+    "t",
+    "pid",
+    "result"
+  ],
+  "examples": [
+    {
+      "t": "ev.popup",
+      "pid": 7,
+      "result": "ok"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/audio.play.json",
+  "title": "audio.play",
+  "description": "audio.play (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "audio.play"
+    },
+    "stream": {
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 255
+    },
+    "fmt": {
+      "type": "string",
+      "enum": [
+        "pcm16",
+        "adpcm",
+        "opus"
+      ]
+    },
+    "rate": {
+      "type": "integer"
+    },
+    "preroll_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5000
+    }
+  },
+  "required": [
+    "t",
+    "stream"
+  ],
+  "examples": [
+    {
+      "t": "audio.play",
+      "stream": 128,
+      "fmt": "pcm16",
+      "rate": 16000,
+      "preroll_ms": 200
+    }
+  ]
+}

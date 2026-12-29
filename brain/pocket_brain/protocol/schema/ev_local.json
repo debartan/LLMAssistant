@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/ev.local.json",
+  "title": "ev.local",
+  "description": "ev.local (device to brain), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "ev.local"
+    },
+    "screen": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "t",
+    "screen"
+  ],
+  "examples": [
+    {
+      "t": "ev.local",
+      "screen": "settings"
+    }
+  ]
+}

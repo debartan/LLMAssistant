@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/text.footer.json",
+  "title": "text.footer",
+  "description": "text.footer (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "text.footer"
+    },
+    "sid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "footer": {
+      "type": "string",
+      "maxLength": 40
+    }
+  },
+  "required": [
+    "t",
+    "sid",
+    "footer"
+  ],
+  "examples": [
+    {
+      "t": "text.footer",
+      "sid": 5,
+      "footer": "Thinking..."
+    }
+  ]
+}

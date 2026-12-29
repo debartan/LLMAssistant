@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/ev.audio.json",
+  "title": "ev.audio",
+  "description": "ev.audio (device to brain), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "ev.audio"
+    },
+    "stream": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "playing",
+        "done",
+        "stopped",
+        "underrun"
+      ]
+    },
+    "played_ms": {
+      "type": "integer"
+    },
+    "buffered_ms": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "t",
+    "stream",
+    "state"
+  ],
+  "examples": [
+    {
+      "t": "ev.audio",
+      "stream": 128,
+      "state": "playing",
+      "played_ms": 1250,
+      "buffered_ms": 1480
+    }
+  ]
+}

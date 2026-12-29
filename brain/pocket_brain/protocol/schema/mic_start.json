@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/mic.start.json",
+  "title": "mic.start",
+  "description": "mic.start (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "mic.start"
+    },
+    "stream": {
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 255
+    },
+    "fmt": {
+      "type": "string",
+      "enum": [
+        "pcm16",
+        "adpcm",
+        "opus"
+      ]
+    }
+  },
+  "required": [
+    "t",
+    "stream"
+  ],
+  "examples": [
+    {
+      "t": "mic.start",
+      "stream": 130,
+      "fmt": "pcm16"
+    }
+  ]
+}

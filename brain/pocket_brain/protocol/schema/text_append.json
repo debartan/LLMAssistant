@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/text.append.json",
+  "title": "text.append",
+  "description": "text.append (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "text.append"
+    },
+    "sid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 240
+    }
+  },
+  "required": [
+    "t",
+    "sid",
+    "text"
+  ],
+  "examples": [
+    {
+      "t": "text.append",
+      "sid": 5,
+      "text": "The tallest mountain in Europe is "
+    }
+  ]
+}

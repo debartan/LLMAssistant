@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/ev.battery.json",
+  "title": "ev.battery",
+  "description": "ev.battery (device to brain), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "ev.battery"
+    },
+    "pct": {
+      "type": "integer",
+      "minimum": -1,
+      "maximum": 100
+    },
+    "charging": {
+      "type": "boolean"
+    },
+    "usb": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "t",
+    "pct"
+  ],
+  "examples": [
+    {
+      "t": "ev.battery",
+      "pct": 87,
+      "charging": false,
+      "usb": false
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/ping.json",
+  "title": "ping",
+  "description": "ping (both directions), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "ping"
+    },
+    "ts": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "t"
+  ],
+  "examples": [
+    {
+      "t": "ping",
+      "ts": 123456
+    }
+  ]
+}

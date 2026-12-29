@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/rec.state.json",
+  "title": "rec.state",
+  "description": "rec.state (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "rec.state"
+    },
+    "sid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "recording",
+        "paused",
+        "processing",
+        "done"
+      ]
+    },
+    "hint": {
+      "type": "string",
+      "maxLength": 40
+    }
+  },
+  "required": [
+    "t",
+    "sid",
+    "state"
+  ],
+  "examples": [
+    {
+      "t": "rec.state",
+      "sid": 9,
+      "state": "processing",
+      "hint": "Finishing transcript..."
+    }
+  ]
+}
