@@ -1,0 +1,24 @@
+menu "Pocket device"
+
+    config POCKET_DEVICE_NAME
+        string "Device name"
+        default "pocket"
+        help
+            Sent to the brain in the hello message and used as the BLE name.
+
+    config POCKET_BRIGHTNESS
+        int "Default display brightness (5-100)"
+        range 5 100
+        default 80
+
+    config POCKET_VOLUME
+        int "Default speaker volume (0-100)"
+        range 0 100
+        default 70
+
+    config POCKET_MIC_GAIN_DB
+        int "Default microphone gain in dB"
+        range 0 42
+        default 30
+
+endmenu
