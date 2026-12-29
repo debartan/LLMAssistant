@@ -100,6 +100,9 @@ BLE_FRAGMENT_PAYLOAD = BLE_MTU - 3 - 2   # ATT header and the 2-byte fragment he
 BLE_REASSEMBLY_BYTES = 2048
 BLE_CHUNK_MS = 20                        # 20 ms adpcm = 168 bytes, one fragment at MTU 517
 BLE_AHEAD_MARGIN_MS = 1000               # ahead_ms on BLE stays this far below play_buf_ms
+BLE_AHEAD_MS = 1200                      # cap on BLE: the central's stack queues what it is handed, so a
+                                         # brain-side audio.stop lands only after that much air time; a
+                                         # link with a fixed connection interval gains nothing from more
 
 # Truncation marker; the device font is ASCII, so no real ellipsis.
 ELLIPSIS = "..."

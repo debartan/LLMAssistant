@@ -82,10 +82,16 @@ GATT. On this computer the brain reaches it with the bleak bridge:
 cd brain
 pip install -e ".[ble]"                     # once
 python tools/ble_bridge.py --name pocket -v  # pair from Windows Bluetooth settings first, typing the passkey
+python tools/device_check.py --ble --ble-name pocket   # the acceptance checker as a BLE central
 ```
 
 `transport ws` switches back. `ble status|bonds|forget <addr>|all|adv on|off`
-on the console inspects and resets the Bluetooth side.
+on the console inspects and resets the Bluetooth side. On Windows,
+`firmware/tools/m5_ble_check.py COM6 log.txt` (run with the brain's venv)
+does the whole Bluetooth acceptance unattended: it switches the device to
+BLE, pairs through WinRT typing the passkey it reads from the device's
+console, runs the checker over BLE and switches back. `voice_turns.py`
+works over either link.
 
 ## Settings
 

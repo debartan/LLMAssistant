@@ -212,12 +212,42 @@ the two never run together. Choices made for this board, all in
   (`CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL` + `BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP`),
   not tried yet. Deep sleep stops the host and controller first
   (`nimble_port_stop` + `nimble_port_deinit`), which also returns the lock.
-- Not yet measured on the board (coded 2026-12-28 while the board was
-  wedged): internal heap with BLE up (expected to beat Wi-Fi mode, which
-  no longer allocates its 60-70 kB), pairing with Windows and Android,
-  throughput at MTU 517 / 2M PHY, and whether Windows honours the
-  connection interval requests. `ble status` and `link stats` print the
-  MTU, RSSI, bonds, fragment counts and buffer waits for that.
+- Measured on the board (2026-12-28, Windows 11 laptop as the central,
+  `firmware/tools/m5_ble_check.py`): pairing with the typed passkey in
+  2.6 to 4.2 s (ENCRYPTION_AND_AUTHENTICATION); MTU 517, 2M PHY and
+  251-byte PDUs, all requested by Windows; ping round trip 31 to 78 ms;
+  `device_check.py --ble` 14 of 14 (2 s paced adpcm playback without
+  underrun, microphone frames 47 ms after `mic.start`, `audio.stop`
+  acknowledged in 94 ms, session resumed 1.2 s after a drop); 5 of 5 voice
+  turns through `brain/tools/ble_bridge.py` with adpcm both ways and no
+  underrun, first audio 0.8 to 1.2 s after the release. Internal heap with
+  the BLE link started: 153 kB free at `ready` (Wi-Fi mode: 125 kB).
+- The ESP32-S3 controller must not run its own link-layer procedures
+  beside the central's. A `ble_gap_set_data_len` at connect, while a bonded
+  Windows started encryption and its own data-length update, left the
+  controller silent on HCI (`HCI wait for ack returned 19`, host reset);
+  a `ble_gap_set_prefered_le_phy` per connection, while Windows was
+  changing the PHY, tripped the controller assert `llc_phy_upd.c 731` and
+  the pairing timed out. The firmware now initiates neither: the default
+  PHY preference set at sync is enough, and Windows (and Android) ask for
+  251-byte PDUs and 2M themselves. Connection parameter *requests* are
+  fine (the central runs that procedure): fast interval after encryption
+  until the link is up, then 60 to 100 ms with latency 2, or 15 to 30 ms
+  during audio.
+- bleak on Windows can report `mtu_size` 23 right after a connect that
+  reused the cached GATT services although the exchange settled at 517;
+  the brain's `BleLink` adopts the MTU the device reports in its INFO
+  characteristic. A discovery cut short by a drop leaves Windows with a
+  GATT cache without our characteristics
+  (`BleakCharacteristicNotFoundError`); the connector then reconnects with
+  `use_cached_services` off once.
+- bleak only knows "just works" pairing. The passkey ceremony is driven
+  with WinRT custom pairing (`DeviceInformationCustomPairing`, kind
+  `ProvidePin`, `accept_with_pin`); `m5_ble_check.py` reads the code from
+  the device's console log and types it, which is also how to automate a
+  Windows pairing in general. Windows drops its pairing connection right
+  after the bond (reason 0x213); the device re-advertises and the data
+  connection follows.
 
 ## Vendor board package (waveshare/esp32_s3_touch_amoled_1_8 2.0.3)
 

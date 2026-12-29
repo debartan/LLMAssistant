@@ -94,7 +94,7 @@ class AudioProfile:
 
 
 BLE_AUDIO_PROFILE = AudioProfile(prefer="adpcm", chunk_ms=L.BLE_CHUNK_MS, preroll_ms=L.BLE_PREROLL_MS,
-                                 ahead_margin_ms=L.BLE_AHEAD_MARGIN_MS)
+                                 ahead_ms=L.BLE_AHEAD_MS, ahead_margin_ms=L.BLE_AHEAD_MARGIN_MS)
 
 MAX_RX_BYTES = 64 * 1024   # transport-level cap; the protocol cap is far smaller
 __all__ = ["Incoming", "Link", "LinkClosed", "AudioProfile", "BLE_AUDIO_PROFILE", "parse_text", "dump_json",

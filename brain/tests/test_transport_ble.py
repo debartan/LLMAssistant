@@ -290,7 +290,7 @@ async def test_bridge_serves_a_session_over_the_fake_client(registry: SessionReg
     client = clients[0]
     caps = {"mic": ["pcm16", "adpcm"], "spk": ["pcm16", "adpcm"]}     # as the firmware advertises
     client.push_message(B.CTRL_TX_UUID, B.CHANNEL_CTRL, dump_json(hello_dict("ble-dev", caps=caps)).encode(), 0)
-    await settle(12)
+    await settle(40)   # the link's writer task adds a few loop turns per message
     r = Reassembler()
     received = [json.loads(e.data) for f in client.written(B.CTRL_RX_UUID) for e in r.feed(f) if e.kind == "message"]
     types = [m["t"] for m in received]
@@ -316,7 +316,7 @@ async def test_bridge_serves_a_session_over_the_fake_client(registry: SessionReg
     assert len(clients) == 2
     clients[1].push_message(B.CTRL_TX_UUID, B.CHANNEL_CTRL,
                             dump_json(hello_dict("ble-dev", session=welcome["session"], caps=caps)).encode(), 0)
-    await settle(12)
+    await settle(40)   # the link's writer task adds a few loop turns per message
     r2 = Reassembler()
     again = [json.loads(e.data) for f in clients[1].written(B.CTRL_RX_UUID) for e in r2.feed(f) if e.kind == "message"]
     assert again[0]["t"] == "welcome" and again[0]["resumed"] is True

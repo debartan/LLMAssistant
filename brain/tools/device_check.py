@@ -33,7 +33,7 @@ from pocket_brain.protocol import audio as A  # noqa: E402
 from pocket_brain.protocol import limits as L  # noqa: E402
 from pocket_brain.protocol import messages as M  # noqa: E402
 from pocket_brain.protocol.messages import ProtocolError  # noqa: E402
-from pocket_brain.transport.base import Incoming, Link  # noqa: E402
+from pocket_brain.transport.base import BLE_AUDIO_PROFILE, Incoming, Link  # noqa: E402
 from pocket_brain.transport.websocket import WebSocketServer  # noqa: E402
 from pocket_sim.audio_io import tone  # noqa: E402
 
@@ -58,7 +58,8 @@ class Disconnected(Exception):
 
 
 class DeviceCheck:
-    def __init__(self, host: str, port: int, *, timeout: float, sim: bool, skip: set[str]) -> None:
+    def __init__(self, host: str, port: int, *, timeout: float, sim: bool, skip: set[str],
+                 ble: bool = False, ble_name: str | None = None, ble_scan: float = 10.0) -> None:
         self.host, self.port = host, port
         self.timeout = timeout
         self.sim = sim
@@ -86,6 +87,11 @@ class DeviceCheck:
         self.sim_client: Any = None
         self.sim_task: asyncio.Task[Any] | None = None
         self.bound_port = port
+        self.ble = ble                     # be a BLE central instead of a WebSocket server
+        self.ble_name = ble_name
+        self.ble_scan = ble_scan
+        self.ble_task: asyncio.Task[None] | None = None
+        self._ble_stop = False
 
     # ------------------------------------------------------------ plumbing
 
@@ -243,20 +249,30 @@ class DeviceCheck:
             raise AssertionError(f"device does not declare screens {missing}")
         self.mic_fmt = "adpcm" if "adpcm" in self.caps["mic"] else str(self.caps["mic"][0])
         self.spk_fmt = "pcm16" if "pcm16" in self.caps["spk"] else str(self.caps["spk"][0])
+        if self.ble and "adpcm" in self.caps["spk"]:
+            self.spk_fmt = "adpcm"          # PROTOCOL.md section 10: adpcm both ways over BLE
         await self._welcome(resumed=False)
         await self.send(M.StatusSet(text="CHECK", busy=False))
         return (f"dev={hello.dev} fw={hello.fw} model={hello.model} mic={self.caps['mic']} spk={self.caps['spk']} "
                 f"screen={hello.screen} max_msg={self.caps.get('max_msg')} text_cap={self.caps.get('text_cap')}")
 
-    async def _welcome(self, *, resumed: bool) -> None:
+    def _audio_params(self) -> tuple[int, int, int]:
+        """(chunk_ms, preroll_ms, ahead_ms) as the brain's session picks them
+        for the link this check runs on (PROTOCOL.md sections 6 and 10)."""
         play_buf = int(self.caps.get("play_buf_ms", L.DEFAULT_PLAY_BUF_MS))
-        ahead = L.ahead_ms_for(play_buf)
+        if self.ble:
+            p = BLE_AUDIO_PROFILE
+            return p.chunk_ms, p.preroll_ms, L.ahead_ms_for(play_buf, cap=p.ahead_ms, margin=p.ahead_margin_ms)
+        return L.DEFAULT_CHUNK_MS, L.DEFAULT_PREROLL_MS, L.ahead_ms_for(play_buf)
+
+    async def _welcome(self, *, resumed: bool) -> None:
+        chunk_ms, preroll_ms, ahead = self._audio_params()
         now = time.time()
         tz = int(-time.timezone / 60) if not time.localtime().tm_isdst else int(-time.altzone / 60)
         await self.send(M.Welcome(proto=L.PROTO_VERSION, brain="device-check", session=self.session, resumed=resumed,
                                   time=int(now), tz_offset_min=tz,
-                                  audio={"mic": self.mic_fmt, "spk": self.spk_fmt, "chunk_ms": L.DEFAULT_CHUNK_MS,
-                                         "preroll_ms": L.DEFAULT_PREROLL_MS, "ahead_ms": ahead},
+                                  audio={"mic": self.mic_fmt, "spk": self.spk_fmt, "chunk_ms": chunk_ms,
+                                         "preroll_ms": preroll_ms, "ahead_ms": ahead},
                                   keepalive_s=KEEPALIVE_S))
 
     async def c_ping(self) -> str:
@@ -402,13 +418,13 @@ class DeviceCheck:
 
     def _new_playback(self) -> PlaybackStream:
         play_buf = int(self.caps.get("play_buf_ms", L.DEFAULT_PLAY_BUF_MS))
-        ahead = L.ahead_ms_for(play_buf)
+        chunk_ms, preroll_ms, ahead = self._audio_params()
 
         async def send_json(msg: M.Message) -> None:
             await self.send(msg)
 
         stream = PlaybackStream(send_json, self.send_audio, RealClock(), stream=self.next_stream(), fmt=self.spk_fmt,
-                                chunk_ms=L.DEFAULT_CHUNK_MS, preroll_ms=L.DEFAULT_PREROLL_MS, ahead_ms=ahead,
+                                chunk_ms=chunk_ms, preroll_ms=preroll_ms, ahead_ms=ahead,
                                 play_buf_ms=play_buf)
         self.playback = stream
         return stream
@@ -468,8 +484,11 @@ class DeviceCheck:
                 with contextlib.suppress(BaseException):
                     await task
             self.playback = None
-        if took > 500:
-            raise AssertionError(f"stopped report took {took:.0f} ms")
+        # Over BLE the frames already handed to the central's stack cross the
+        # air before the stop does (section 10): allow a second there.
+        limit = 1000 if self.ble else 500
+        if took > limit:
+            raise AssertionError(f"stopped report took {took:.0f} ms (limit {limit} ms)")
         return f"stopped after {took:.0f} ms at played {stopped.get('played_ms')} ms"
 
     async def c_mic(self) -> str:
@@ -518,7 +537,10 @@ class DeviceCheck:
         sid = self.next_sid()
         await self.send(M.ScreenShow(sid=sid, type="text", title="Check robust", body="", footer=""))
         self.errors.clear()
-        await self.link.send_json({"t": "text.append", "sid": sid, "text": "x" * (L.MAX_JSON_BYTES + 400)})
+        # A link may refuse to emit oversize JSON itself (the BLE link does);
+        # the checker needs the raw path to exercise the device's too_big.
+        send_raw = getattr(self.link, "send_json_unchecked", self.link.send_json)
+        await send_raw({"t": "text.append", "sid": sid, "text": "x" * (L.MAX_JSON_BYTES + 400)})
         err = await self.expect("error", 3.0)
         if err.get("code") != "too_big":
             raise AssertionError(f"oversize message got error {err.get('code')}, expected too_big")
@@ -571,8 +593,11 @@ class DeviceCheck:
         await self._welcome(resumed=True)
         await self.send(M.StatusSet(text="CHECK", busy=False))
         await self.send(M.ScreenShow(sid=sid, type="text", title="Resumed", body="Session resumed. Done.", footer=""))
-        if took > 3.0 + L.RECONNECT_BACKOFF_S[0]:
-            raise AssertionError(f"reconnected after {took:.1f} s")
+        # Over BLE the central has to notice the drop, reconnect, re-encrypt and
+        # re-discover before the hello can flow: allow 8 s there.
+        limit = 8.0 if self.ble else 3.0 + L.RECONNECT_BACKOFF_S[0]
+        if took > limit:
+            raise AssertionError(f"reconnected after {took:.1f} s (limit {limit:.0f} s)")
         return f"reconnected with the session token after {took:.1f} s"
 
     # ---------------------------------------------------------------- sim
@@ -610,9 +635,54 @@ class DeviceCheck:
             with contextlib.suppress(Exception):
                 await client.close()
 
+    # ----------------------------------------------------------------- ble
+
+    async def _run_ble(self) -> None:
+        """BLE mode: this process is the central. Connect to the device, hand
+        the link to the checks, and reconnect whenever a check drops it (the
+        reconnect check) until the run ends."""
+        from pocket_brain.transport.ble_bridge import BleLink, _DisconnectHook, bleak_connector
+
+        connect = bleak_connector(None, self.ble_name, self.ble_scan)
+        while not self._ble_stop:
+            hook = _DisconnectHook()
+            try:
+                client, address = await connect(hook)
+                link = BleLink(client, address)
+                hook.bind(link.on_disconnected)
+                await link.start()
+                if not client.is_connected:
+                    link.on_disconnected()
+                info = await link.read_info()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(f"ble: {type(exc).__name__}: {exc}", flush=True)
+                if "CharacteristicNotFound" in type(exc).__name__:
+                    connect.forget_cache()        # stale Windows GATT cache: discover afresh
+                await asyncio.sleep(1.0)
+                continue
+            print(f"ble: connected to {address}, mtu {link.mtu}, info {info}", flush=True)
+            try:
+                await self.handler(link)
+            finally:
+                with contextlib.suppress(Exception):
+                    await link.close()
+
     # ----------------------------------------------------------------- run
 
     async def run(self) -> int:
+        if self.ble:
+            who = f" named {self.ble_name!r}*" if self.ble_name else ""
+            print(f"device_check over BLE: scanning for the service{who} (timeout {self.timeout:.0f} s per step)")
+            self.ble_task = asyncio.create_task(self._run_ble())
+            try:
+                return await self._run_checks()
+            finally:
+                self._ble_stop = True
+                self.ble_task.cancel()
+                with contextlib.suppress(BaseException):
+                    await self.ble_task
         async with WebSocketServer(self.handler, self.host, self.port) as server:
             self.bound_port = server.port
             print(f"device_check listening on ws://{self.host}:{server.port}/ (timeout {self.timeout:.0f} s per step)")
@@ -620,38 +690,43 @@ class DeviceCheck:
                 self.sim_task = asyncio.create_task(self._run_sim())
             else:
                 print("Point the device at this machine and wait for the hello...")
-            try:
-                await self.accept(timeout=self.timeout)
-            except asyncio.TimeoutError:
-                print("no device connected")
-                return 2
-            try:
-                if not await self._check("hello", "hello: valid, proto 1, caps, welcome sent", self.c_hello()):
-                    return 1
-                await self._check("ping", "ping/pong round trip x3", self.c_ping())
-                await self._check("list", "list screen: select, list.item, list.sel, back", self.c_list())
-                await self._check("text", "text screen: append/body/title/footer, select, long, forced keys",
-                                  self.c_text())
-                await self._check("meter", "meter screen: progress animation", self.c_meter())
-                await self._check("recording", "recording screen: lines, replace, state", self.c_recording())
-                await self._check("popup", "popups: confirm ok/cancel, toast timeout, popup.hide", self.c_popup())
-                await self._check("settings", "settings.set round trip", self.c_settings())
-                await self._check("audio", "audio: 2 s paced playback, reports, done", self.c_audio())
-                await self._check("audio", "audio: stop mid-stream", self.c_interrupt())
-                await self._check("mic", "mic: brain capture, ordered 20 ms frames, stop", self.c_mic())
-                await self._check("robust", "robustness: too_big, unknown type, stale sid, extra field",
-                                  self.c_robust())
-                await self._check("keepalive", f"keepalive: device pings after {KEEPALIVE_S} s", self.c_keepalive())
-                await self._check("reconnect", "reconnect: resumes the session within 3 s", self.c_reconnect())
-                await asyncio.sleep(0.3)
-            except Disconnected:
-                pass
-            finally:
-                await self.drop_link()
-                if self.sim_task is not None:
-                    self.sim_task.cancel()
-                    with contextlib.suppress(BaseException):
-                        await self.sim_task
+            return await self._run_checks()
+
+    async def _run_checks(self) -> int:
+        try:
+            await self.accept(timeout=self.timeout)
+        except asyncio.TimeoutError:
+            print("no device connected")
+            return 2
+        try:
+            if not await self._check("hello", "hello: valid, proto 1, caps, welcome sent", self.c_hello()):
+                return 1
+            await self._check("ping", "ping/pong round trip x3", self.c_ping())
+            await self._check("list", "list screen: select, list.item, list.sel, back", self.c_list())
+            await self._check("text", "text screen: append/body/title/footer, select, long, forced keys",
+                              self.c_text())
+            await self._check("meter", "meter screen: progress animation", self.c_meter())
+            await self._check("recording", "recording screen: lines, replace, state", self.c_recording())
+            await self._check("popup", "popups: confirm ok/cancel, toast timeout, popup.hide", self.c_popup())
+            await self._check("settings", "settings.set round trip", self.c_settings())
+            await self._check("audio", "audio: 2 s paced playback, reports, done", self.c_audio())
+            await self._check("audio", "audio: stop mid-stream", self.c_interrupt())
+            await self._check("mic", "mic: brain capture, ordered 20 ms frames, stop", self.c_mic())
+            await self._check("robust", "robustness: too_big, unknown type, stale sid, extra field",
+                              self.c_robust())
+            await self._check("keepalive", f"keepalive: device pings after {KEEPALIVE_S} s", self.c_keepalive())
+            await self._check("reconnect", f"reconnect: resumes the session within {8 if self.ble else 3} s",
+                              self.c_reconnect())
+            await asyncio.sleep(0.3)
+        except Disconnected:
+            pass
+        finally:
+            self._ble_stop = True                 # the final drop must not trigger a BLE reconnect
+            await self.drop_link()
+            if self.sim_task is not None:
+                self.sim_task.cancel()
+                with contextlib.suppress(BaseException):
+                    await self.sim_task
         print()
         for check in self.checks:
             print(check)
@@ -667,6 +742,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for the operator or the device")
     parser.add_argument("--skip", default="", help="comma-separated check ids to skip")
     parser.add_argument("--sim", action="store_true", help="run against the in-process simulator (self-test)")
+    parser.add_argument("--ble", action="store_true",
+                        help="be a BLE central (bleak) instead of a WebSocket server; needs the ble extra")
+    parser.add_argument("--ble-name", default=None, help="BLE: only accept devices whose name starts with this")
+    parser.add_argument("--ble-scan", type=float, default=10.0, help="BLE: scan timeout in seconds")
     args = parser.parse_args(argv)
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
     unknown = skip - set(CHECK_IDS)
@@ -674,7 +753,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"unknown check ids {sorted(unknown)}; known: {', '.join(CHECK_IDS)}")
     host = "127.0.0.1" if args.sim and args.host == "0.0.0.0" else args.host
     port = 0 if args.sim and args.port == 8765 else args.port
-    return asyncio.run(DeviceCheck(host, port, timeout=args.timeout, sim=args.sim, skip=skip).run())
+    return asyncio.run(DeviceCheck(host, port, timeout=args.timeout, sim=args.sim, skip=skip,
+                                   ble=args.ble, ble_name=args.ble_name, ble_scan=args.ble_scan).run())
 
 
 if __name__ == "__main__":

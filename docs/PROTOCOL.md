@@ -368,6 +368,22 @@ fragments for several MTUs are in
 `brain/pocket_brain/protocol/vectors/ble_framing.json` (regenerate with
 `brain/tools/gen_ble_vectors.py`).
 
+The send-ahead on BLE is capped at 1200 ms (`BLE_AHEAD_MS`). The central's
+stack queues the audio it has been handed, so a brain-side `audio.stop`
+takes effect only once the frames already queued have crossed the air:
+about a second at that cap. The device-side push-to-talk flush is not
+affected. A longer send-ahead buys nothing on a link with a fixed
+connection interval, and it would only lengthen that delay.
+
+Ordering across the two channels is not guaranteed in either direction.
+Each side sends control fragments ahead of audio fragments it still has
+queued, so a screen update or `audio.stop` never waits behind the seconds
+of speech sent ahead; `audio.play` and `audio.end` are the exception and
+travel in the audio lane, which keeps them in order with the frames of
+their stream. A receiver must therefore treat a frame for a stream it has
+not seen `audio.play` for, or for one already stopped, as droppable, and
+must not rely on a control message arriving after the audio it followed.
+
 ## 11. Versioning
 
 - `proto` is a single major integer. Same major required; otherwise

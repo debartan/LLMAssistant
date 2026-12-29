@@ -81,7 +81,11 @@ lowpower test [s] [nosleep]` runs the battery-only low-power mode for a
 few seconds and then restarts the chip (the console does not survive it),
 `power charger [apply [cc_ma]]` shows or writes the charger settings.
 `brain auth <token>|clear` stores the `hello.auth` secret.
-`firmware/tools/m4_power_check.py` runs the power acceptance unattended.
+`firmware/tools/m4_power_check.py` runs the power acceptance unattended;
+`firmware/tools/m5_ble_check.py` (brain venv, Windows) runs the Bluetooth
+one: BLE mode, WinRT passkey pairing typed from the console log,
+`device_check.py --ble`, back to Wi-Fi. `voice_turns.py` works over
+either link (`--link-pattern`).
 Bluetooth: `transport ws|ble` picks the link for the next boot (saved),
 `ble status` prints state, peer, MTU, RSSI, bonds and the passkey while
 pairing, `ble bonds`, `ble forget <addr>|all` and `ble adv on|off` manage
@@ -133,7 +137,7 @@ the laptop hotspot (reconnect with session resume in 1.1 s, 2 s playback
 with 0 underruns, 44 microphone frames per second window, toast timeout
 1.53 s); `pocket-brain serve` drives the launcher. Brain M0, M0.5, M3, M4
 soak, and the brain halves of M5 and M6 are done (356 offline tests, about
-15 s).
+15 s; `tools/device_check.py --ble` runs the checker as a BLE central).
 
 Firmware M3 accepted on the board the same day with
 `firmware/tools/voice_turns.py` and `notes_recording.py` (laptop speakers
@@ -148,33 +152,48 @@ control messages in their own ring ahead of audio, sends `ev.ptt stop`
 behind the queued frames, buffers 2 s of microphone audio and 4 s of
 playback, and rides out 4 s socket stalls.
 
-Firmware M4 (power) is implemented and only partly verified on the board
-(2026-12-28 evening): `components/power` (AXP2101 driver, `PowerManager`
-with Active/Dim/ScreenOff/deep sleep, `CONFIG_PM_ENABLE` with 240/80 MHz
+Firmware M4 (power) accepted on the board (2026-12-28, 22:39, on USB):
+`components/power` (AXP2101 driver, `PowerManager` with
+Active/Dim/ScreenOff/deep sleep, `CONFIG_PM_ENABLE` with 240/80 MHz
 scaling and light sleep, battery for the status bar, boot history in NVS,
 session token in RTC memory for the resume after a deep sleep), the input
 gate (the waking press is swallowed), the ui display on/off request, and
 the protocol follow-ups (`hello.auth` from `brain auth`, `bye busy` holds
-5 s, keepalive and `time` traffic no longer counts as activity). On the
-board `power status|dump`, `power dim|off` and the battery readings were
-seen working (`docs/HARDWARE_NOTES.md` has the register readings); the
-first unattended run then killed the USB console for good when the
-screen-off state released the PM locks while on USB, and the board needs
-a replug. The policy was changed to keep full speed on USB; the wake
-latency, the 10-minute screen-off soak, the deep-sleep round trip and the
-low-power test (`firmware/tools/m4_power_check.py`) are still to be run.
-Firmware M5 (BLE) is coded and builds warning-free but has not run on the
-board yet (the board was still wedged): `components/protocol/ble_framing`
-(fragmenter and reassembler checked against the brain's
-`vectors/ble_framing.json`, 28 vectors), `components/link` split into the
-abstract `Link`, the shared `TxQueue` rings, `WsLink` and the NimBLE
-`BleLink` (service `b5a3f0a0-...`, encrypted + authenticated access,
-passkey pairing, bonds in NVS, notify pacing by host buffers, Battery and
-Device Information services), the `transport` setting, the pairing screen
-(sid 0xF004) and BLE text on the disconnected screen, the Bluetooth status
-glyph, and the console commands above. 87 host test cases pass.
+5 s, keepalive and `time` traffic no longer counts as activity).
+`firmware/tools/m4_power_check.py` passed all six steps: boot, status,
+forced states (display on 48 ms after the wake), timers (dim 4.8 s, off
+9.8 s), a 10 min screen-off soak with the brain connected (0 keepalive
+drops, heap 123767 to 123687) and the deep-sleep round trip (`power sleep
+now 20`: clean close, session resumed 23 s later with the kept token, boot
+history shows the timer wake). The battery-only low-power mode (80 MHz +
+light sleep, `--policy` / `--lowpower`) is still unmeasured: the USB
+console does not survive it, so it needs a battery or a replug per run.
+Firmware M5 (BLE) accepted on the board the same evening (23:08):
+`components/protocol/ble_framing` (fragmenter and reassembler checked
+against the brain's `vectors/ble_framing.json`, 28 vectors),
+`components/link` split into the abstract `Link`, the shared `TxQueue`
+rings, `WsLink` and the NimBLE `BleLink` (service `b5a3f0a0-...`,
+encrypted + authenticated access, passkey pairing, bonds in NVS, notify
+pacing by host buffers, Battery and Device Information services), the
+`transport` setting, the pairing screen (sid 0xF004) and BLE text on the
+disconnected screen, the Bluetooth status glyph, and the console commands
+above. `firmware/tools/m5_ble_check.py`: pairing with the typed passkey in
+2.6 to 4.2 s, `device_check.py --ble` 14 of 14 at MTU 517 (adpcm
+playback without underrun, `audio.stop` acknowledged in 94 ms, resume 1.2 s
+after a drop), 5 of 5 voice turns through `brain/tools/ble_bridge.py`
+with adpcm both ways and 0 underruns. What it took: the device initiates
+no PHY or data-length procedure (the controller asserted or hung on HCI
+when its procedure met the central's, see HARDWARE_NOTES), the fast
+connection interval is requested after encryption until the link is up,
+the brain's `BleLink` writes control ahead of queued audio (`audio.play`
+and `audio.end` stay in the audio lane), takes the MTU from the device's
+INFO (bleak can report 23), reuses the scanned device for reconnects, and
+caps the BLE send-ahead at 1200 ms (`BLE_AHEAD_MS`). 87 host test cases
+pass.
 An adversarial review of the firmware (2026-12-28, night) confirmed 36
-findings; all are fixed in the tree but none has run on the board yet:
+findings; all are fixed in the tree and the fixed build passed the M2/M3
+checks again on the board (device checker 14/14, 10/10 voice turns,
+interruption 2/2):
 the ui task now builds its queue set before any producer and drains it
 per the FreeRTOS contract, keeps a brain-set list selection on screen,
 keeps a hold-mode push-to-talk and a pending popup across `screen.show`,
@@ -191,10 +210,9 @@ touch-only input mode; `ev.battery` changes inside the minute are sent
 when the minute is up; the WebSocket link stops its client before sleep
 and retries a message that lost the client lock; the touch handle swap is
 mutex-protected; the critical-battery power-off needs VBAT to agree with
-the gauge. Firmware next: flash, re-run the M2/M3 checks (device checker,
-voice turns) since audio and ui plumbing changed, finish M4 on the board,
-then the M5 hardware acceptance (pair from the laptop, 4 KiB round trip,
-voice turn over BLE with adpcm through `brain/tools/ble_bridge.py`).
+the gauge. Firmware next: the battery-only low-power measurement, the
+`long` key for buttons, INT-gated touch polling, and the Android brain
+(M6 spike).
 The brain mirrors the three rules that review pinned down: `limits.py`
 has `MAX_JSON_DEPTH` 16 and `MAX_SESSION_TOKEN_CHARS` 64, enforced when
 decoding (deeper text is `bad_json`, a longer token `bad_field`) and when
@@ -247,6 +265,10 @@ Firmware follow-ups the brain already supports (PROTOCOL.md has the rules):
   powers off): no long PWR holds in the UI. BOOT is GPIO0.
 - The vendor board package is not used (it drags in LVGL); the panel and
   touch are driven through `esp_lcd_co5300` and `esp_lcd_touch_ft5x06`.
+- Over BLE the device never starts a PHY or data-length procedure itself:
+  the ESP32-S3 controller asserted (`llc_phy_upd.c 731`) or stopped
+  answering HCI when its procedure collided with the central's. Request
+  connection parameters only (the central runs that procedure).
 - The radio is 2.4 GHz only. The console is USB-Serial-JTAG, and it does
   not survive the low-power mode (80 MHz + light sleep): releasing the PM
   locks while on the laptop's USB wedged the console until a replug. The

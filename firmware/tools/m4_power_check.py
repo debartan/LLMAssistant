@@ -170,8 +170,12 @@ class Dev:
         rx = re.compile(pattern)
         return [t for t in self.since(mark) if rx.search(t)]
 
-    def wait_ready(self, timeout: float = 25.0) -> bool:
-        return self.wait_for(r"main: ready at", timeout) is not None
+    def wait_ready(self, timeout: float = 25.0, mark: int | None = None) -> bool:
+        """Wait for the ui to come up; pass a mark taken before a reset so an
+        earlier boot's line does not satisfy the wait."""
+        if mark is None:
+            return self.wait_for(r"main: ready at", timeout) is not None
+        return self.wait_for(r"main: ready at", timeout, mark) is not None
 
 
 def heap_free(dev: Dev) -> int | None:
@@ -377,7 +381,7 @@ def main() -> int:
             bm = blog.mark()
             m = dev.mark()
             dev.send("power sleep now 20", 2.5)
-            prep = dev.find(r"deep sleep now: wake on", m)
+            prep = dev.find(r"deep sleep now: wake on|deep sleep: preparing", m)
             stopped = dev.find(r"link: stopped for sleep", m)
             dev.note(f"deep sleep announced: {prep}; link stopped: {bool(stopped)}; closing the port")
             dev.close()
@@ -386,10 +390,11 @@ def main() -> int:
             resumed = blog.wait_for(r"connected from .* resumed=True", 45.0, bm) if brain else None
             t_back = time.time() - t_sleep
             time.sleep(2.0)
+            m_boot = dev.mark()
             reopened = dev.reopen()
             hist = None
             if reopened:
-                dev.wait_ready(25.0)
+                dev.wait_ready(25.0, m_boot)   # the reopen resets the board; wait for *this* boot
                 m2 = dev.mark()
                 dev.send("power status", 1.5)
                 hist = dev.find(r"^boots: ", m2)
@@ -420,10 +425,11 @@ def main() -> int:
             resumed = blog.wait_for(r"connected from .* resumed=True", 60.0, bm) if brain else None
             dev.close()
             time.sleep(3.0)
+            m_boot = dev.mark()
             reopened = dev.reopen()
             hist = None
             if reopened:
-                dev.wait_ready(25.0)
+                dev.wait_ready(25.0, m_boot)   # the reopen resets the board; wait for *this* boot
                 m2 = dev.mark()
                 dev.send("power status", 1.5)
                 hist = dev.find(r"^boots: ", m2)

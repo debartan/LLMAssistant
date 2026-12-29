@@ -84,7 +84,7 @@ private:
     void start_advertising();
     void stop_advertising();
     void terminate();
-    void request_conn_params(bool low_latency);
+    void request_conn_params(bool low_latency, bool before_encryption = false);
     void set_state(BleState s);
     void publish_status();
     void build_info();

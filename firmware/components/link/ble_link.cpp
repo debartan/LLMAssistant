@@ -334,7 +334,10 @@ int BleLink::on_gap(ble_gap_event *ev)
                 LOG_W(TAG, "the central paired without the passkey: it cannot use the service (needs authentication)");
             }
             set_state(BleState::Connected);
-            request_conn_params(low_latency_.load());
+            // Fast interval until the link is up: the central's service discovery
+            // and the subscriptions take a round trip each, and 60 ms per round
+            // trip made a reconnection last 7 s. evaluate_up() relaxes it.
+            request_conn_params(true);
             evaluate_up();
         } else {
             portENTER_CRITICAL(&mux_);
@@ -441,13 +444,20 @@ void BleLink::on_connected(uint16_t conn)
     rx_->reset();
     set_state(BleState::Connected);
     publish_status();
-    (void)ble_gap_set_data_len(conn, 251, 2120);
+    // The data length request waits for the encryption to finish (see
+    // BLE_GAP_EVENT_ENC_CHANGE): a bonded central starts encrypting as soon as
+    // the link is up, and the controller stopped answering HCI on the
+    // concurrent LE Set Data Length (timeout, host reset) in the M5 acceptance.
     // A bonded central encrypts at once; a new one gets the pairing request
     // now instead of at its first protected access.
     const int rc = ble_gap_security_initiate(conn);
     if (rc != 0 && rc != BLE_HS_EALREADY) {
         LOG_W(TAG, "security request: %d", rc);
     }
+    // The connection parameters are left alone until the link is encrypted:
+    // a parameter update requested during the pairing made Windows' pairing
+    // time out in the M5 acceptance. The fast interval for the central's
+    // service discovery is requested at BLE_GAP_EVENT_ENC_CHANGE.
 }
 
 void BleLink::on_disconnected(int reason)
@@ -487,6 +497,7 @@ void BleLink::evaluate_up()
         set_state(BleState::Up);
         LOG_I(TAG, "link up (mtu %u)", static_cast<unsigned>(mtu_.load()));
         publish_status();
+        request_conn_params(low_latency_.load());  // the setup is over: idle (or audio) parameters from here
         if (sink_) {
             sink_->on_link_up();
         }
@@ -773,10 +784,10 @@ void BleLink::terminate()
     }
 }
 
-void BleLink::request_conn_params(bool low_latency)
+void BleLink::request_conn_params(bool low_latency, bool before_encryption)
 {
     const uint16_t conn = conn_.load();
-    if (conn == kConnNone || !encrypted_.load()) {
+    if (conn == kConnNone || (!encrypted_.load() && !before_encryption)) {
         return;
     }
     ble_gap_upd_params p = {};
@@ -797,7 +808,11 @@ void BleLink::request_conn_params(bool low_latency)
     if (rc != 0 && rc != BLE_HS_EALREADY) {
         LOG_W(TAG, "connection parameters (%s): %d", low_latency ? "active" : "idle", rc);
     }
-    (void)ble_gap_set_prefered_le_phy(conn, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK, 0);
+    // No PHY or data-length procedure is started from this side. The central
+    // (Windows, Android) asks for 251-byte PDUs and the 2M PHY on its own, and
+    // when this controller ran its own procedure beside the central's it
+    // asserted (llc_phy_upd.c 731) or stopped answering HCI (M5 acceptance).
+    // The default PHY preference set at sync is enough for the central to pick 2M.
 }
 
 void BleLink::set_low_latency(bool on)

@@ -9,6 +9,7 @@ The GATT client is abstracted as ``GattClient`` (the subset of
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import contextlib
 import logging
 import threading
@@ -75,7 +76,14 @@ class BleLink:
         self._queue: asyncio.Queue[Incoming | None] = asyncio.Queue()
         self._ctrl = Reassembler()
         self._audio = Reassembler()
-        self._tx_lock = asyncio.Lock()
+        # Two write lanes: control messages leave before queued audio, so a
+        # screen update or `audio.stop` is not stuck behind the seconds of
+        # speech the pacer sent ahead. `audio.play` and `audio.end` travel in
+        # the audio lane to keep their order relative to the frames.
+        self._ctrl_lane: deque[tuple[str, Sequence[bytes], asyncio.Future[None]]] = deque()
+        self._audio_lane: deque[tuple[str, Sequence[bytes], asyncio.Future[None]]] = deque()
+        self._tx_wakeup: asyncio.Event | None = None
+        self._writer: asyncio.Task[None] | None = None
         self._ctrl_counter = 0
         self._audio_counter = 0
         self._closed = False
@@ -92,6 +100,7 @@ class BleLink:
     async def start(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._thread = threading.get_ident()
+        self._ensure_writer()
         await self._client.start_notify(B.CTRL_TX_UUID, self._on_ctrl)
         await self._client.start_notify(B.AUDIO_TX_UUID, self._on_audio)
         log.info("%s: notifications on, mtu %d", self.peer, self.mtu)
@@ -104,6 +113,11 @@ class BleLink:
     async def close(self) -> None:
         self._closed = True
         self._post(None)
+        self._fail_pending(LinkClosed())
+        if self._writer is not None and not self._writer.done():
+            self._writer.cancel()
+            with contextlib.suppress(BaseException):
+                await self._writer
         for char in (B.CTRL_TX_UUID, B.AUDIO_TX_UUID):
             with contextlib.suppress(Exception):
                 await self._client.stop_notify(char)
@@ -160,35 +174,84 @@ class BleLink:
     # -- outgoing
 
     async def send_json(self, msg: dict[str, Any]) -> None:
+        await self._send_json(msg, check=True)
+
+    async def send_json_unchecked(self, msg: dict[str, Any]) -> None:
+        """For the acceptance checker only: send JSON over the size limit so
+        the device's `too_big` path can be exercised on the air."""
+        await self._send_json(msg, check=False)
+
+    async def _send_json(self, msg: dict[str, Any], *, check: bool) -> None:
         data = dump_json(msg).encode("utf-8")
-        if len(data) > L.MAX_JSON_BYTES:
+        if check and len(data) > L.MAX_JSON_BYTES:
             raise ValueError(f"message of {len(data)} bytes exceeds {L.MAX_JSON_BYTES}")
         self.stats.sizes.append(len(data))
         frags = fragment(B.CHANNEL_CTRL, data, self.mtu, self._ctrl_counter)
         self._ctrl_counter = (self._ctrl_counter + len(frags)) % B.COUNTER_MOD
-        await self._write(B.CTRL_RX_UUID, frags)
+        audio_lane = msg.get("t") in ("audio.play", "audio.end")
+        await self._enqueue(self._audio_lane if audio_lane else self._ctrl_lane, B.CTRL_RX_UUID, frags)
 
     async def send_audio(self, data: bytes) -> None:
         frags = fragment(B.CHANNEL_AUDIO, bytes(data), self.mtu, self._audio_counter)
         self._audio_counter = (self._audio_counter + len(frags)) % B.COUNTER_MOD
-        await self._write(B.AUDIO_RX_UUID, frags)
+        await self._enqueue(self._audio_lane, B.AUDIO_RX_UUID, frags)
 
-    async def _write(self, char: str, frags: Sequence[bytes]) -> None:
+    async def _enqueue(self, lane: deque[tuple[str, Sequence[bytes], asyncio.Future[None]]], char: str,
+                       frags: Sequence[bytes]) -> None:
         if self._closed:
             raise LinkClosed()
-        try:
-            async with self._tx_lock:
+        loop = asyncio.get_running_loop()
+        if self._loop is None:
+            self._loop = loop
+            self._thread = threading.get_ident()
+        done: asyncio.Future[None] = loop.create_future()
+        lane.append((char, frags, done))
+        self._ensure_writer()
+        assert self._tx_wakeup is not None
+        self._tx_wakeup.set()
+        await done
+
+    def _ensure_writer(self) -> None:
+        if self._tx_wakeup is None:
+            self._tx_wakeup = asyncio.Event()
+        if self._writer is None or self._writer.done():
+            self._writer = asyncio.create_task(self._write_loop(), name=f"ble-writer {self._address}")
+
+    async def _write_loop(self) -> None:
+        assert self._tx_wakeup is not None
+        while not self._closed:
+            if not self._ctrl_lane and not self._audio_lane:
+                self._tx_wakeup.clear()
+                await self._tx_wakeup.wait()
+                continue
+            char, frags, done = (self._ctrl_lane or self._audio_lane).popleft()
+            try:
                 for frag in frags:
                     await self._client.write_gatt_char(char, frag, response=False)
                     self.stats.tx_fragments += 1
                     self.stats.tx_bytes += len(frag)
                 self.stats.tx_messages += 1
-        except Exception as exc:
-            if not self._client.is_connected:
-                self._closed = True
-                self._post(None)
-                raise LinkClosed() from exc
-            raise
+                if not done.done():
+                    done.set_result(None)
+            except Exception as exc:
+                if not self._client.is_connected:
+                    self._closed = True
+                    self._post(None)
+                    err = LinkClosed()
+                    err.__cause__ = exc
+                    if not done.done():
+                        done.set_exception(err)
+                    self._fail_pending(LinkClosed())
+                    return
+                if not done.done():
+                    done.set_exception(exc)
+
+    def _fail_pending(self, exc: BaseException) -> None:
+        for lane in (self._ctrl_lane, self._audio_lane):
+            while lane:
+                _, _, done = lane.popleft()
+                if not done.done():
+                    done.set_exception(exc)
 
     # -- device info
 
@@ -199,7 +262,21 @@ class BleLink:
             log.debug("%s: no INFO characteristic (%s)", self.peer, exc)
             return None
         incoming = parse_text(bytes(raw).decode("utf-8", "replace"))
+        self.adopt_mtu(incoming.json)
         return incoming.json
+
+    def adopt_mtu(self, info: dict[str, Any] | None) -> None:
+        """Take the negotiated ATT MTU from the device's INFO (it is what the
+        device saw in the exchange) or from the client, whichever is larger
+        than what we have: bleak on Windows can still report 23 right after a
+        connect that reused the cached services, and fragmenting at 23 starves
+        the audio."""
+        reported = int(getattr(self._client, "mtu_size", 0) or 0)
+        from_info = int((info or {}).get("mtu") or 0) if isinstance(info, dict) else 0
+        best = max(self.mtu, reported, from_info)
+        if best != self.mtu:
+            log.info("%s: mtu %d -> %d (%s)", self.peer, self.mtu, best, "device info" if best == from_info else "client")
+            self.mtu = best
 
 
 DisconnectCallback = Callable[..., None]
@@ -278,6 +355,10 @@ class BleBridge:
                 raise
             except Exception as exc:
                 log.warning("bridge: %s: %s", type(exc).__name__, exc)
+                if "CharacteristicNotFound" in type(exc).__name__:
+                    forget = getattr(self.connect, "forget_cache", None)
+                    if forget is not None:
+                        forget()
             if self._stop.is_set():
                 break
             delay = self.backoff_s[min(attempt, len(self.backoff_s) - 1)]
@@ -286,4 +367,70 @@ class BleBridge:
                 await asyncio.wait_for(self._stop.wait(), delay)
 
 
-__all__ = ["GattClient", "BleLink", "BleLinkStats", "BleBridge"]
+class BleakConnector:
+    """A ``Connector`` on bleak. The first connect scans for the device (by
+    address, or by the service UUID and an optional name prefix); later
+    connects reuse the device found, which lets Windows connect without a
+    scan. ``forget_cache()`` makes the next connect ignore the host's GATT
+    cache (a discovery cut short by a drop can leave a cache without our
+    characteristics). bleak is imported lazily so the module stays importable
+    without the ``ble`` extra."""
+
+    def __init__(self, address: str | None, name: str | None, scan_s: float = 10.0) -> None:
+        self.address = address
+        self.name = name
+        self.scan_s = scan_s
+        self.device: Any = None
+        self._uncached_next = False
+
+    def forget_cache(self) -> None:
+        self._uncached_next = True
+        self.device = None
+
+    async def _scan(self) -> Any:
+        from bleak import BleakScanner
+
+        if self.address:
+            return await BleakScanner.find_device_by_address(self.address, timeout=self.scan_s)
+        name = self.name
+
+        def match(d: Any, ad: Any) -> bool:
+            uuids = [u.lower() for u in (ad.service_uuids or [])]
+            if B.SERVICE_UUID in uuids:
+                return not name or (d.name or "").lower().startswith(name.lower())
+            return bool(name) and (d.name or "").lower().startswith(name.lower())
+
+        return await BleakScanner.find_device_by_filter(match, timeout=self.scan_s)
+
+    async def __call__(self, on_disconnected: Any) -> tuple[Any, str]:
+        from bleak import BleakClient
+
+        device = self.device
+        fresh = device is None
+        if fresh:
+            device = await self._scan()
+            if device is None:
+                raise RuntimeError("no device found (is it advertising and unpaired/bonded with this computer?)")
+        use_cache = not self._uncached_next
+        self._uncached_next = False
+        # The drop callback goes in at construction: bleak >= 1.0 has no
+        # set_disconnected_callback, and without it the bridge would only
+        # notice a lost device at the keepalive timeout (30 s).
+        client = BleakClient(device, disconnected_callback=on_disconnected, winrt={"use_cached_services": use_cache})
+        try:
+            await client.connect()
+        except Exception:
+            if not fresh:
+                self.device = None          # the remembered device went stale; scan next time
+            raise
+        self.device = device
+        log.info("connected to %s (%s), mtu %s%s", device.name, device.address, getattr(client, "mtu_size", "?"),
+                 "" if use_cache else " (fresh GATT discovery)")
+        return client, device.address
+
+
+def bleak_connector(address: str | None, name: str | None, scan_s: float = 10.0) -> "BleakConnector":
+    return BleakConnector(address, name, scan_s)
+
+
+__all__ = ["GattClient", "BleLink", "BleLinkStats", "BleBridge", "BleakConnector", "bleak_connector"]

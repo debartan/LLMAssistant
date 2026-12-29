@@ -24,37 +24,12 @@ from pocket_brain.config import Settings, load_dotenv  # noqa: E402
 from pocket_brain.protocol import ble as B  # noqa: E402
 from pocket_brain.services import build_services  # noqa: E402
 from pocket_brain.session import SessionRegistry  # noqa: E402
-from pocket_brain.transport.ble_bridge import BleBridge  # noqa: E402
+from pocket_brain.transport.ble_bridge import BleBridge, bleak_connector  # noqa: E402
 
 log = logging.getLogger("ble_bridge")
 
 
-def make_connector(address: str | None, name: str | None, scan_s: float):
-    from bleak import BleakClient, BleakScanner
-
-    async def connect(on_disconnected):
-        device = None
-        if address:
-            device = await BleakScanner.find_device_by_address(address, timeout=scan_s)
-        else:
-            def match(d, ad) -> bool:
-                uuids = [u.lower() for u in (ad.service_uuids or [])]
-                if B.SERVICE_UUID in uuids:
-                    return not name or (d.name or "").lower().startswith(name.lower())
-                return bool(name) and (d.name or "").lower().startswith(name.lower())
-
-            device = await BleakScanner.find_device_by_filter(match, timeout=scan_s)
-        if device is None:
-            raise RuntimeError("no device found (is it advertising and unpaired/bonded with this computer?)")
-        # The drop callback goes in at construction: bleak >= 1.0 has no
-        # set_disconnected_callback, and without it the bridge would only
-        # notice a lost device at the keepalive timeout (30 s).
-        client = BleakClient(device, disconnected_callback=on_disconnected)
-        await client.connect()
-        log.info("connected to %s (%s), mtu %s", device.name, device.address, getattr(client, "mtu_size", "?"))
-        return client, device.address
-
-    return connect
+make_connector = bleak_connector   # the connector lives with the link now; kept for callers
 
 
 async def main_async(args: argparse.Namespace) -> int:

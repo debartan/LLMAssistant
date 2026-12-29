@@ -547,7 +547,7 @@ async def test_audio_profile_of_the_link_drives_the_negotiation(registry: Sessio
     play_buf = caps["play_buf_ms"]
     assert ble.last("welcome")["audio"] == {"mic": "adpcm", "spk": "adpcm", "rate": 16000, "chunk_ms": L.BLE_CHUNK_MS,
                                             "preroll_ms": L.BLE_PREROLL_MS,
-                                            "ahead_ms": L.ahead_ms_for(play_buf, margin=L.BLE_AHEAD_MARGIN_MS)}
+                                            "ahead_ms": L.ahead_ms_for(play_buf, cap=L.BLE_AHEAD_MS, margin=L.BLE_AHEAD_MARGIN_MS)}
     ws = FakeLink()
     await start_link(registry, ws, dev="ws-1", caps=caps)
     assert ws.last("welcome")["audio"] == {"mic": "pcm16", "spk": "pcm16", "rate": 16000, "chunk_ms": 40,

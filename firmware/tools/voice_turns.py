@@ -24,6 +24,8 @@ def main():
     ap.add_argument("--settle", type=float, default=0.4, help="seconds between hold and playback")
     ap.add_argument("--wait-after", type=float, default=14.0, help="seconds to wait for the reply to finish")
     ap.add_argument("--play-gain", type=float, default=3.0)
+    ap.add_argument("--link-pattern", default="ws connected|link up [(]mtu",
+                    help="console line that means the link is up (default matches Wi-Fi and BLE)")
     ap.add_argument("--interrupt-after", type=float, default=0.0,
                     help="if > 0: start a new PTT this many seconds after release (interruption test), release 2 s later")
     a = ap.parse_args()
@@ -66,7 +68,7 @@ def main():
         with lock:
             buf.clear()
 
-    if not wait_for(r"ws connected", 30):
+    if not wait_for(a.link_pattern, 60):
         print("device did not connect to the brain")
         sys.exit(2)
     time.sleep(1.5)
