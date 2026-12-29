@@ -1,19 +1,6 @@
 idf_component_register(
-    SRCS
-        "main.c"
-        "board/board.c"
-        "audio/audio.c"
-        "link/link.c"
-        "ui/mono.c"
-        "ui/mono_list.c"
-        "ui/mono_tiles.c"
-        "ui/mono_status.c"
-        "apps/app_manager.c"
-        "apps/app_registry.c"
-        "apps/app_chat.c"
-        "apps/app_notes.c"
-        "apps/app_settings.c"
-        "assets/icons.c"
-        "fonts/mono_font_32.c"
+    SRCS "main.cpp" "patterns.cpp" "ui_task.cpp" "demo.cpp"
     INCLUDE_DIRS "."
+    REQUIRES core board display input settings diag audio screen_model ui_mono protocol link session power nvs_flash esp_timer heap esp_app_format esp_hw_support
 )
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Werror)

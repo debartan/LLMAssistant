@@ -4,6 +4,7 @@ firmware/managed_components/
 firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/sdkconfig.defaults.*.bak
+firmware/host/build/
 
 # Python
 __pycache__/
@@ -12,11 +13,22 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+.mypy_cache/
 
-# Server runtime state
-server/.env
-server/notes/
-notes/
+# Brain runtime state
+brain/.env
+brain/notes/
+brain/sim_out/
+brain/.pocket-brain/
+
+# Android
+android/.gradle/
+android/build/
+android/**/build/
+android/local.properties
+
+# Leftovers of the first implementation (deleted from git, may still be on disk)
+server/
 
 # Editors
 .vscode/

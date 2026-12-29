@@ -1,178 +1,183 @@
 # Adding an app
 
-An app is two small pieces of code that agree on a few message types. This
-walks through a "timer" app: the device shows a countdown and the server
-keeps the authoritative clock and tells the device when it rings. (A timer
-does not strictly need a server, but it shows every hook in the framework.)
+An app is one Python class on the brain. It never touches the device, the
+link or the protocol: it shows screens through its `AppContext`, gets input
+events and microphone audio back, and the device renders whatever it
+declares. Nothing in the firmware changes when you add an app. The pomodoro
+timer (`brain/pocket_brain/apps/pomodoro.py`, about 110 lines) is the worked
+example below.
 
-## 1. Pick an id and the messages
-
-The id is `timer`. It is the launcher id, the message prefix, and the name
-on both sides.
-
-| Direction | Type | Fields |
-| --- | --- | --- |
-| device to server | `timer.set` | `seconds` |
-| device to server | `timer.cancel` | |
-| server to device | `timer.tick` | `remaining` |
-| server to device | `timer.done` | |
-
-Add that table to [PROTOCOL.md](PROTOCOL.md).
-
-## 2. The server half
-
-Create `server/assistant_server/apps/timer.py`:
+## 1. The class
 
 ```python
-import asyncio
+from ..screens import Item, ListScreen, MeterScreen
 from .base import App, register
 
-
 @register
-class TimerApp(App):
-    name = "timer"
-    description = "Countdown timer"
+class PomodoroApp(App):
+    id = "pomodoro"                 # launcher row id and log name
+    title = "Pomodoro"              # launcher label
+    description = "Focus timer with breaks"
 
-    async def on_open(self):
-        self.task = None
-
-    async def on_close(self):
-        if self.task:
-            self.task.cancel()
-
-    async def on_message(self, verb, msg):
-        if verb == "set":
-            if self.task:
-                self.task.cancel()
-            self.task = asyncio.create_task(self._run(int(msg.get("seconds", 60))))
-        elif verb == "cancel" and self.task:
-            self.task.cancel()
-            self.task = None
-
-    async def _run(self, seconds):
-        for remaining in range(seconds, 0, -1):
-            await self.send("tick", remaining=remaining)
-            await asyncio.sleep(1)
-        await self.send("done")
+    async def on_start(self) -> None:
+        items = [Item(id=f"preset{i}", label=label, value="min", data=(f, b))
+                 for i, (label, f, b) in enumerate(PRESETS)]
+        self.menu = ListScreen(self.title, items, on_select=self._pick)
+        await self.ctx.show(self.menu)
+        await self.ctx.status(text="Pomodoro")
 ```
 
-Then import it in `server/assistant_server/apps/__init__.py`:
+`@register` adds the class to the launcher in import order; import the
+module in `pocket_brain/apps/__init__.py` (`from . import chat, notes,
+pomodoro, echo, settings`) and it appears as a row.
+
+Lifecycle hooks, all `async`, all optional except `on_start`:
+
+| Hook | When |
+| --- | --- |
+| `on_start()` | After the launcher opened the app. Must show a screen. |
+| `on_resume()` | A screen above was popped, a child app closed, or the link came back and the top screen was re-shown. |
+| `on_stop()` | The app's last screen was popped or it was closed. Tasks from `ctx.spawn` are cancelled right after. |
+| `on_event(ev)` | Fallback for events on a screen that has no callback for them. |
+| `on_audio(frame)` | Microphone frames of a capture this app owns (`frame.stream`, `frame.pcm` at 16 kHz). Push-to-talk frames come through the worker, in order between the `ev.ptt` start and stop callbacks. Frames of a `mic_start` capture are delivered as they arrive, even while another callback of this app is awaiting (a popup, for example): be ready before calling `mic_start` and keep this hook non-blocking (feed a stream; no network awaits). |
+| `on_link_down()` | The device disconnected; tasks spawned with `tag="link"` are cancelled afterwards. |
+| `on_device_change(device)` | Settings or battery changed (`device.settings`, `device.battery`). |
+
+Every hook and every screen callback runs on the app's own worker, one at
+a time, off the link pump. That is why a callback may simply `await
+self.ctx.popup(...)` and continue with the answer. Anything that should
+keep running while the user does other things goes into `ctx.spawn`.
+
+## 2. What `AppContext` gives you
+
+| Member | Purpose |
+| --- | --- |
+| `show(screen, replace=False)` | Push a screen (or replace the app's top one). Returns the screen. |
+| `pop()` | Pop the top screen; popping the app's last screen closes the app. |
+| `popup(text, ok="OK", cancel="Cancel", timeout_ms=None)` | Confirm dialog. Returns `"ok"`, `"cancel"`, `"back"` or `"timeout"`. Input is blocked until answered. |
+| `toast(text, timeout_ms=1500)` | Short message; never covers an open question. |
+| `status(text=None, busy=None)` | Status-bar app name and spinner. |
+| `open(app_id)`, `close()` | Open another app on top; close this one. |
+| `speaker` | `say(text)`, `say_stream(sentences)`, `play_pcm(pcm)`, `stop()`, `wait_done()`, `playing`, `spoken`. |
+| `mic_start(fmt=None, max_s=None) -> stream`, `mic_stop()` | Capture outside push-to-talk (the notes app records this way). Frames beyond `max_s` seconds of audio (default 3600) are dropped; the capture itself stays open until `mic_stop` or a disconnect. |
+| `set_device_settings(brightness=..., volume=..., input_mode=...)` | Ask the device to change a setting; it echoes the result through `on_device_change`. Values are clamped to the device first (`brightness`/`volume` 0..100, an `input_mode` the device cannot run becomes `both`), as the firmware would. |
+| `device` | `DeviceInfo`: `settings`, `battery`, `input_mode`, `available_input_modes` (from `caps.input`: no `touch` without a touch controller), `has_touch`, `ptt_hint()`, `text_cap`, `list_max`, `rec_lines`. |
+| `services` | `stt`, `tts`, `llm`, `notes`, `settings`, `clock`. |
+| `clock` | `monotonic()`, `now_ms()`, `await sleep(seconds)`. Always use this clock so tests can run on virtual time. |
+| `spawn(coro, tag=None)` | Background task tied to the app; cancelled on stop, or on link loss when `tag="link"`. An exception in it shows a toast and closes the app. |
+| `connected`, `log` | Link state; a logger named after the app. |
+
+## 3. Screens and their updates
+
+Screens are plain objects. While a screen is the top one, its update
+methods send patch messages; otherwise they only change the model and the
+next `show` carries the full state. Strings are clipped to the protocol
+limits and non-ASCII characters are mapped to fallbacks for you.
+
+| Screen | Constructor | Updates |
+| --- | --- | --- |
+| `ListScreen(title, items, sel=0)` | `Item(id, label, value=None, data=None)`; pages itself to the device's `list_max` with More/Previous rows | `set_items(items, sel)`, `set_item(i, label, value)`, `set_sel(i)`, `selected_item()` |
+| `TextScreen(title, body="", footer="", follow=True)` | streaming text; `ptt="hold"` or `"toggle"` enables push-to-talk on it | `append(text)`, `set_body(body)`, `set_footer(text)`, `set_title(text)` |
+| `MeterScreen(title, label="", value=0, mode="progress", text="")` | `mode` is `progress` (bar, 0-100) or `level` (VU) | `set(value=, label=, text=)` |
+| `RecordingScreen(title, state="recording", elapsed_ms=0, lines=[], hint="")` | the device times the elapsed counter and draws the level itself | `add_line(text, replace=False)`, `set_lines(lines)`, `set_state(state, hint)` |
+
+Every constructor also takes callbacks: `on_select(screen, index, item)`,
+`on_key(screen, key)`, `on_back(screen)`, `on_tap(screen, x, y)` and
+`on_ptt(screen, state, stream)`.
+
+The pomodoro meter:
 
 ```python
-from . import chat, notes, timer  # noqa: F401
+self.meter = MeterScreen(self.title, mode="progress", on_key=self._key)
+...
+await self.meter.set(value=100 * self.remaining // self.total, text=mmss(self.remaining))
 ```
 
-That is the whole server side. `self.send("tick", ...)` becomes
-`{"type": "timer.tick", "remaining": 59}` on the wire, and `on_audio` would
-receive microphone frames if the app needed them.
+## 4. How input reaches you
 
-Write a test in `server/tests/` using the fakes in `conftest.py`; the
-existing `test_notes_record_and_summarise` is a good template.
+- `ev.select` on a list calls `on_select` with the absolute index and the
+  `Item` (paging rows are handled before you see anything).
+- `ev.key` carries `up`, `down`, `select`, `back` or `long`, but only the keys
+  the device did not consume locally (lists and text pages scroll with
+  up/down themselves). `back` goes to `on_back` if set; otherwise to
+  `on_key(screen, "back")`, and if that returns `False` the session pops
+  the screen for you. Return `True` to swallow a key.
+- `ev.tap` goes to `on_tap`; taps on list rows arrive as selects.
+- `ev.ptt` (`"start"`/`"stop"` with the device's stream id) goes to
+  `on_ptt` on screens created with `ptt="hold"` or `"toggle"`; the
+  microphone frames follow in `on_audio` and the session owns the capture
+  for you.
+- A popup blocks all other input until the device answers it.
 
-## 3. The device half
+The pomodoro key handler shows the pattern of asking before leaving:
 
-Draw an icon: `firmware/main/assets/icons/timer.txt`, 24 by 24 characters,
-`#` for a lit pixel. Then regenerate the bitmaps:
+```python
+async def _key(self, screen: MeterScreen, key: str) -> bool:
+    if key == "select":
+        self.running = not self.running
+        await screen.set(label=self._label())
+        return True
+    if key == "back":
+        if not self.running:
+            await self._leave()          # pops the meter, back to the presets
+            return True
+        if await self.ctx.popup("Leave the running timer?", ok="Leave", cancel="Stay") == "ok":
+            await self._leave()
+        return True
+    return False
+```
+
+## 5. Time, audio, settings
+
+Tick with the context clock inside a spawned task; never `asyncio.sleep`:
+
+```python
+async def _tick(self) -> None:
+    while self.meter is not None:
+        await self.ctx.clock.sleep(1)
+        ...
+        await self.ctx.toast("Time's up")
+        await self.ctx.speaker.say("Time's up. Take a break.")
+```
+
+`speaker.say` returns once the audio was handed to the device (or `None`
+when there is no synthesiser; the sentence still lands in
+`speaker.spoken`). For streamed replies use `say_stream` with an async
+iterator of sentences, as the chat app does. Read device settings from
+`ctx.device.settings` (`brightness`, `volume`, `input_mode`) and use
+`ctx.device.ptt_hint()` for footer text that matches the input mode.
+
+## 6. Testing with the harness
+
+`tests/conftest.py` provides `harness` (fake link, fake clock, Null speech,
+Echo model) and `vharness` (fake STT/TTS/LLM and a notes store). A test
+drives the brain exactly like a device would:
+
+```python
+@pytest.mark.asyncio
+async def test_select_pauses_and_resumes(harness):
+    await harness.connect()
+    await harness.select_app("pomodoro")
+    await harness.select_app("preset0")        # any row id on the current screen
+    await harness.key("select")
+    assert harness.link.last("meter.set")["label"] == "Focus (paused)"
+```
+
+Advance virtual time with `harness.clock.advance(ms)` followed by
+`await settle()`; during long waits send a device `ping` every 10 s or
+the keepalive watchdog will close the link. Answer popups with
+`await harness.send({"t": "ev.popup", "pid": pid, "result": "ok"})`.
+Inspect what the brain sent with `harness.link.last(type)` and
+`harness.link.of_type(type)`. Keep tests offline; the whole suite must
+stay under 30 s.
+
+## 7. Try it in the simulator
 
 ```bash
-cd firmware && python3 tools/gen_icons.py
+cd brain
+.venv/Scripts/python -m pocket_brain.main serve --host 127.0.0.1 --port 8765 -v
+.venv/Scripts/python -m pocket_sim ws://127.0.0.1:8765
 ```
 
-Create `firmware/main/apps/app_timer.c`:
-
-```c
-#include <string.h>
-#include "apps/app.h"
-#include "ui/mono.h"
-#include "link/link.h"
-#include "assets/icons.h"
-
-static lv_obj_t *s_big;
-
-static void on_enter(app_t *self, lv_obj_t *root)
-{
-    lv_obj_t *title = mono_label(root, "TIMER", MONO_FONT_SMALL);
-    lv_obj_set_pos(title, MONO_PAD, 8);
-    s_big = mono_label(root, "tap: 1 min", MONO_FONT_LARGE);
-    lv_obj_align(s_big, LV_ALIGN_CENTER, 0, 0);
-}
-
-static bool on_input(app_t *self, const ui_input_t *ev)
-{
-    if (ev->type == UI_INPUT_TAP) {
-        cJSON *o = cJSON_CreateObject();
-        cJSON_AddStringToObject(o, "type", "timer.set");
-        cJSON_AddNumberToObject(o, "seconds", 60);
-        link_send_json(o);
-        cJSON_Delete(o);
-        return true;
-    }
-    if (ev->type == UI_INPUT_LONG_PRESS) {
-        link_send_type("timer.cancel");
-        lv_label_set_text(s_big, "cancelled");
-        return true;
-    }
-    return false;    /* BACK and swipe-right close the app */
-}
-
-static void on_message(app_t *self, const char *verb, const cJSON *msg)
-{
-    if (strcmp(verb, "tick") == 0) {
-        int r = cJSON_GetObjectItem(msg, "remaining")->valueint;
-        lv_label_set_text_fmt(s_big, "%02d:%02d", r / 60, r % 60);
-    } else if (strcmp(verb, "done") == 0) {
-        lv_label_set_text(s_big, "DONE");
-        mono_toast("Timer finished");
-    }
-    lv_obj_align(s_big, LV_ALIGN_CENTER, 0, 0);
-}
-
-app_t app_timer = {
-    .id = "timer",
-    .title = "Timer",
-    .icon = &icon_timer,
-    .on_enter = on_enter,
-    .on_input = on_input,
-    .on_message = on_message,
-};
-```
-
-Register it in `firmware/main/apps/app_registry.c`:
-
-```c
-extern app_t app_timer;
-app_t *const app_registry[] = { &app_chat, &app_notes, &app_timer, &app_settings };
-```
-
-And add the file to `firmware/main/CMakeLists.txt`. Build and flash.
-
-## What the framework gives you
-
-On the device:
-
-- `on_enter(self, root)` gets a black, full-content container. Build the
-  screen with `mono_label`, `mono_paragraph`, `mono_frame`, `mono_fill`,
-  `mono_container`, or the ready-made `mono_list`.
-- `on_input` receives taps, swipes, long presses and the BOOT button. Return
-  `false` for BACK or SWIPE_RIGHT and the manager closes the app.
-- `on_message(self, verb, msg)` gets every `timer.*` message, already parsed.
-- `on_tick` runs ten times a second while the app is open.
-- `audio_capture_start()` streams the microphone to the server;
-  `audio_playback_*` reports what the speaker is doing.
-- `link_send_type`, `link_send_type_str`, `link_send_json` send messages.
-- `mono_toast` shows a two-second message on any screen.
-- Every callback runs on the LVGL thread, so no locking is needed.
-
-On the server:
-
-- `on_open`, `on_message`, `on_audio`, `on_close`, `send`, `status`.
-- `self.services` holds `stt`, `tts`, `llm`, `notes` and `settings`.
-- `self.session.audio_begin()`, `audio_send(pcm)`, `audio_end()`,
-  `audio_flush()` play speech on the device, paced for its buffer.
-
-## Rules of thumb
-
-- Keep the device half dumb: draw, forward input, show results.
-- Put decisions, network calls and state on the server.
-- Use `status` messages for one-line progress; the device shows them.
-- A new message type is only a dictionary key: no schema registry to edit.
+Pick the app in the launcher window with the arrow keys and Enter;
+Backspace is back, L is a long press, holding Space is push-to-talk.

@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/welcome.json",
+  "title": "welcome",
+  "description": "welcome (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "welcome"
+    },
+    "proto": {
+      "type": "integer"
+    },
+    "brain": {
+      "type": "string"
+    },
+    "session": {
+      "type": "string"
+    },
+    "resumed": {
+      "type": "boolean"
+    },
+    "time": {
+      "type": "integer"
+    },
+    "tz_offset_min": {
+      "type": "integer"
+    },
+    "audio": {
+      "type": "object"
+    },
+    "keepalive_s": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "t",
+    "proto",
+    "brain",
+    "session"
+  ],
+  "examples": [
+    {
+      "t": "welcome",
+      "proto": 1,
+      "brain": "pocket-brain 0.1.0",
+      "session": "s-9f1c",
+      "resumed": false,
+      "time": 1798000000,
+      "tz_offset_min": 480,
+      "audio": {
+        "mic": "pcm16",
+        "spk": "pcm16",
+        "rate": 16000,
+        "chunk_ms": 40,
+        "preroll_ms": 200,
+        "ahead_ms": 2500
+      },
+      "keepalive_s": 10,
+      "features": []
+    }
+  ]
+}

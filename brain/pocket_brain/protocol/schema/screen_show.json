@@ -1,0 +1,161 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/screen.show.json",
+  "title": "screen.show",
+  "description": "screen.show (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "screen.show"
+    },
+    "sid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "list",
+        "text",
+        "meter",
+        "recording"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 24
+    },
+    "ptt": {
+      "type": "string",
+      "enum": [
+        "hold",
+        "toggle",
+        "off"
+      ]
+    },
+    "keys": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "up",
+          "down",
+          "select",
+          "back",
+          "long"
+        ]
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 36
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 12
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "maxItems": 16
+    },
+    "sel": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "body": {
+      "type": "string"
+    },
+    "footer": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "follow": {
+      "type": "boolean"
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 36
+    },
+    "value": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "progress",
+        "level"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 12
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "recording",
+        "paused",
+        "processing",
+        "done"
+      ]
+    },
+    "elapsed_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "maxItems": 16
+    },
+    "hint": {
+      "type": "string",
+      "maxLength": 40
+    }
+  },
+  "required": [
+    "t",
+    "sid",
+    "type"
+  ],
+  "examples": [
+    {
+      "t": "screen.show",
+      "sid": 4,
+      "type": "list",
+      "title": "Notes",
+      "sel": 0,
+      "items": [
+        {
+          "id": "new",
+          "label": "+ New recording"
+        },
+        {
+          "id": "20261228-091500-standup",
+          "label": "Standup",
+          "value": "12-28"
+        }
+      ]
+    }
+  ]
+}

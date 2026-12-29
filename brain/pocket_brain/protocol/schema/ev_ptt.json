@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/ev.ptt.json",
+  "title": "ev.ptt",
+  "description": "ev.ptt (device to brain), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "ev.ptt"
+    },
+    "sid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "start",
+        "stop"
+      ]
+    },
+    "stream": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 127
+    }
+  },
+  "required": [
+    "t",
+    "sid",
+    "state",
+    "stream"
+  ],
+  "examples": [
+    {
+      "t": "ev.ptt",
+      "sid": 5,
+      "state": "start",
+      "stream": 5
+    }
+  ]
+}

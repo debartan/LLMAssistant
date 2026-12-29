@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/error.json",
+  "title": "error",
+  "description": "error (both directions), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "error"
+    },
+    "code": {
+      "type": "string",
+      "enum": [
+        "bad_json",
+        "too_big",
+        "unknown_type",
+        "bad_field",
+        "no_screen",
+        "bad_audio",
+        "bad_frag",
+        "busy",
+        "app",
+        "proto",
+        "auth"
+      ]
+    },
+    "msg": {
+      "type": "string"
+    },
+    "ref": {
+      "type": "string"
+    },
+    "show": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "t",
+    "code"
+  ],
+  "examples": [
+    {
+      "t": "error",
+      "code": "too_big",
+      "msg": "2310 > 2048",
+      "ref": "screen.show",
+      "show": false
+    }
+  ]
+}

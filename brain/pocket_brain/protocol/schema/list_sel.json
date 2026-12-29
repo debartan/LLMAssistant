@@ -1,0 +1,34 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/list.sel.json",
+  "title": "list.sel",
+  "description": "list.sel (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "list.sel"
+    },
+    "sid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "idx": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    }
+  },
+  "required": [
+    "t",
+    "sid",
+    "idx"
+  ],
+  "examples": [
+    {
+      "t": "list.sel",
+      "sid": 4,
+      "idx": 2
+    }
+  ]
+}

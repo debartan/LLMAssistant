@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/popup.show.json",
+  "title": "popup.show",
+  "description": "popup.show (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "popup.show"
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "toast",
+        "confirm"
+      ]
+    },
+    "ok": {
+      "type": "string",
+      "maxLength": 12
+    },
+    "cancel": {
+      "type": "string",
+      "maxLength": 12
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 600000
+    }
+  },
+  "required": [
+    "t",
+    "pid",
+    "text"
+  ],
+  "examples": [
+    {
+      "t": "popup.show",
+      "pid": 7,
+      "text": "Stop and save?",
+      "kind": "confirm",
+      "ok": "Save",
+      "cancel": "Keep going"
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/list.items.json",
+  "title": "list.items",
+  "description": "list.items (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "list.items"
+    },
+    "sid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 36
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 12
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "maxItems": 16
+    },
+    "sel": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    }
+  },
+  "required": [
+    "t",
+    "sid",
+    "items"
+  ],
+  "examples": [
+    {
+      "t": "list.items",
+      "sid": 4,
+      "items": [
+        {
+          "id": "a",
+          "label": "Alpha"
+        }
+      ],
+      "sel": 0
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/bye.json",
+  "title": "bye",
+  "description": "bye (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "bye"
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "proto",
+        "auth",
+        "busy"
+      ]
+    },
+    "supported": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    }
+  },
+  "required": [
+    "t",
+    "reason"
+  ],
+  "examples": [
+    {
+      "t": "bye",
+      "reason": "proto",
+      "supported": [
+        1
+      ]
+    }
+  ]
+}

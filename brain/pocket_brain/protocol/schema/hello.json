@@ -1,0 +1,110 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/hello.json",
+  "title": "hello",
+  "description": "hello (device to brain), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "hello"
+    },
+    "proto": {
+      "type": "integer"
+    },
+    "dev": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]+$",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "fw": {
+      "type": "string",
+      "pattern": "^[ -~]+$",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "model": {
+      "type": "string"
+    },
+    "screen": {
+      "type": "object"
+    },
+    "caps": {
+      "type": "object"
+    },
+    "settings": {
+      "type": "object"
+    },
+    "battery": {
+      "type": "object"
+    },
+    "session": {
+      "type": "string"
+    },
+    "auth": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "proto",
+    "dev",
+    "fw"
+  ],
+  "examples": [
+    {
+      "t": "hello",
+      "proto": 1,
+      "dev": "esp32s3-a1b2c3",
+      "fw": "0.1.0",
+      "model": "ws-amoled-1.8",
+      "screen": {
+        "w": 184,
+        "h": 224,
+        "cols": 30,
+        "rows": 16
+      },
+      "caps": {
+        "mic": [
+          "pcm16",
+          "adpcm"
+        ],
+        "spk": [
+          "pcm16",
+          "adpcm"
+        ],
+        "rate": 16000,
+        "play_buf_ms": 4000,
+        "max_msg": 2048,
+        "text_cap": 8192,
+        "rec_lines": 6,
+        "list_max": 32,
+        "input": [
+          "buttons",
+          "touch",
+          "ptt"
+        ],
+        "routes": [
+          "device"
+        ],
+        "screens": [
+          "list",
+          "text",
+          "popup",
+          "meter",
+          "recording"
+        ]
+      },
+      "settings": {
+        "brightness": 80,
+        "volume": 70,
+        "input_mode": "both"
+      },
+      "battery": {
+        "pct": -1,
+        "charging": false,
+        "usb": true
+      }
+    }
+  ]
+}

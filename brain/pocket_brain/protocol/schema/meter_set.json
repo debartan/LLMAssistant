@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pocket.local/protocol/v1/meter.set.json",
+  "title": "meter.set",
+  "description": "meter.set (brain to device), protocol v1; see docs/PROTOCOL.md",
+  "type": "object",
+  "properties": {
+    "t": {
+      "const": "meter.set"
+    },
+    "sid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "value": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 36
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 12
+    }
+  },
+  "required": [
+    "t",
+    "sid"
+  ],
+  "examples": [
+    {
+      "t": "meter.set",
+      "sid": 6,
+      "value": 63,
+      "text": "15:00"
+    }
+  ]
+}
